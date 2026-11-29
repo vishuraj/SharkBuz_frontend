@@ -1,0 +1,80 @@
+name: Deploy to Oracle Cloud
+
+# Merging develop -> master (or any push to master) builds the SPA and publishes it behind Nginx.
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-frontend
+  cancel-in-progress: false
+
+env:
+  WEB_DIR: /var/www/sharkbuz
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Build
+        run: |
+          npm ci
+          npm run build
+          tar -czf dist.tgz -C dist .
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.OCI_SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Upload and activate release (atomic symlink switch)
+        env:
+          HOST: ${{ secrets.OCI_HOST }}
+          USER: ${{ secrets.OCI_USER }}
+        run: |
+          RELEASE="${GITHUB_SHA::12}"
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes dist.tgz "$USER@$HOST:/tmp/sharkbuz-web-$RELEASE.tgz"
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$USER@$HOST" \
+            WEB_DIR="$WEB_DIR" RELEASE="$RELEASE" 'bash -s' <<'EOF'
+          set -euo pipefail
+          mkdir -p "$WEB_DIR/releases/$RELEASE"
+          tar -xzf "/tmp/sharkbuz-web-$RELEASE.tgz" -C "$WEB_DIR/releases/$RELEASE"
+          rm -f "/tmp/sharkbuz-web-$RELEASE.tgz"
+          test -f "$WEB_DIR/releases/$RELEASE/index.html"
+          ln -sfn "releases/$RELEASE" "$WEB_DIR/current.tmp" && mv -Tf "$WEB_DIR/current.tmp" "$WEB_DIR/current"
+          ls -1dt "$WEB_DIR"/releases/*/ | tail -n +6 | xargs -r rm -rf   # keep last 5 releases
+          echo "Frontend release $RELEASE is live"
+          EOF
+
+      - name: Smoke test public site
+        env:
+          DOMAIN: ${{ vars.DEPLOY_DOMAIN || 'finbridge.qrconnect360.com' }}
+        run: |
+          for i in 1 2 3 4 5; do
+            if curl -fsS -o /dev/null "https://$DOMAIN/" && curl -fsS "https://$DOMAIN/api/v1/categories" -o /dev/null; then
+              echo "https://$DOMAIN is serving the storefront and API"; exit 0
+            fi
+            sleep 5
+          done
+          echo "::warning::Could not reach https://$DOMAIN (check DNS, certificate and that the backend is deployed)"
+
+      - name: Clean up key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
