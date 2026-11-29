@@ -1,5 +1,7 @@
 # SharkBuz Frontend
 
+[![CI](https://github.com/vishuraj/SharkBuz_frontend/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/vishuraj/SharkBuz_frontend/actions/workflows/ci.yml) [![Deploy](https://github.com/vishuraj/SharkBuz_frontend/actions/workflows/deploy.yml/badge.svg?branch=master)](https://github.com/vishuraj/SharkBuz_frontend/actions/workflows/deploy.yml)
+
 This is the React 18 + TypeScript (Vite) app for SharkBuz: the storefront, the Konva design studio, checkout, customer accounts and the operations portal. The API lives in [SharkBuz_backend](https://github.com/vishuraj/SharkBuz_backend).
 
 ## Run locally
