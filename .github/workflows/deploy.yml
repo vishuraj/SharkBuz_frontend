@@ -54,6 +54,10 @@ jobs:
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes "$USER@$HOST" \
             WEB_DIR="$WEB_DIR" RELEASE="$RELEASE" 'bash -s' <<'EOF'
           set -euo pipefail
+          if [ ! -w "$WEB_DIR/releases" ]; then
+            echo "::error::$WEB_DIR is not prepared. Deploy the backend first - its first run sets up the server."
+            exit 1
+          fi
           mkdir -p "$WEB_DIR/releases/$RELEASE"
           tar -xzf "/tmp/sharkbuz-web-$RELEASE.tgz" -C "$WEB_DIR/releases/$RELEASE"
           rm -f "/tmp/sharkbuz-web-$RELEASE.tgz"
